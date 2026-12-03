@@ -56,6 +56,10 @@ services:
       - STREAM_READY_TIMEOUT_SEC
       - STREAM_MAX_BYTES
       - STREAMS_DIR
+      # Optional TURN relay for WebRTC voice chat. Leave empty to use STUN only.
+      - VOICE_TURN_URL
+      - VOICE_TURN_USERNAME
+      - VOICE_TURN_CREDENTIAL
     depends_on:
       watchsync-resolver:
         condition: service_healthy
@@ -64,7 +68,7 @@ services:
         aliases:
           - watchsync-server-int
     volumes:
-      - watchsync-streams:/dev/shm/streams
+      - ./streams:/dev/shm/streams
       - watchsync-data:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
@@ -145,7 +149,13 @@ services:
       - filemanager_default
       - watchsync-internal
     volumes:
-      - watchsync-streams:/dev/shm/streams
+      - ./streams:/dev/shm/streams
+      # Media library: the file manager's 2 GB «فیلم و سریال» volume, read-only.
+      - /opt/filemanager/files/media:/srv/media:ro
+      # Generated library index (see media-index.sh / cron).
+      - ./media-site:/srv/media-index:ro
+      # Config is mounted so library changes ship without an image rebuild.
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
       interval: 30s
@@ -161,12 +171,6 @@ networks:
     driver: bridge
 
 volumes:
-  watchsync-streams:
-    driver: local
-    driver_opts:
-      type: tmpfs
-      device: tmpfs
-      o: "size=${STREAMS_TMPFS_SIZE:-512m},mode=1777"
 
   watchsync-data:
     driver: local

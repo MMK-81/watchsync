@@ -52,9 +52,12 @@ chmod +x *.sh
 
 بعد از اتمام: `https://watch.darkfamily.ir` — گواهی SSL را Caddy بهصورت خودکار میگیرد.
 
-> ظرف RAM اختصاصی استریمها بهطور پیشفرض ۵۱۲ مگ است (`STREAMS_TMPFS_SIZE` در `.env`).
-> برای فیلمهای طولانیتر آن را به `1g` تغییر دهید، سپس:
-> `docker compose down && docker volume rm watchsync_watchsync-streams && docker compose up -d`
+> قطعات HLS روی **دیسک** نوشته می‌شوند (`/opt/watchsync/streams` که به `/dev/shm/streams`
+> کانتینر bind می‌شود)، نه روی RAM. قبلاً یک tmpfs ۵۱۲ مگی بود که وسط فیلم‌های بلند پر
+> می‌شد؛ آن‌وقت ffmpeg قطعه‌های خالی می‌نوشت و پخش همهٔ بیننده‌ها می‌ایستاد.
+> سقف هر اتاق با `STREAM_MAX_BYTES` (پیش‌فرض ۴ گیگ) کنترل می‌شود. برای هر اتاق فقط
+> **یک** ffmpeg اجرا می‌شود و ۱۰ بیننده همان یک نسخه را از nginx می‌گیرند، پس تعداد
+> بیننده‌ها CPU و دیسک را چند برابر نمی‌کند. فضای آزاد را با `df -h /` ببینید.
 
 ## دستورهای روزمره
 
@@ -86,6 +89,45 @@ docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 - ویدیو YouTube بچسبانید یا فایل مستقیم `.mp4/.webm/.m3u8` — بقیه کارها روی سرور انجام میشود.
 - لینکهای Vimeo/Twitch/Reddit و… توسط resolver پشتیبانی میشوند (best-effort).
 
+## کتابخانه فیلم و سریال (اتصال به فایل‌منیجر)
+
+پوشهٔ ۲ گیگابایتی **«فیلم و سریال»** در `files.darkfamily.ir` حالا داخل WatchSync هم دیده می‌شود:
+
+- در صفحهٔ اصلی، بخش **Media library** فایل‌های ویدیویی همان پوشه را فهرست می‌کند
+  (زیرپوشه‌ها هم پشتیبانی می‌شوند). روی **▶ Watch** بزنید: یک اتاق ساخته می‌شود و
+  همان فایل برای همهٔ حاضرین پخش می‌شود.
+- فایل‌ها از مسیر `https://watch.darkfamily.ir/media/<path>` سرو می‌شوند
+  (فقط خواندنی، بدون لیست‌کردن پوشه). ffmpeg سرور همین URL را می‌خواند و به HLS
+  تبدیل می‌کند، بنابراین MKV و کدک‌های غیرمرورگری هم پخش می‌شوند.
+- فهرست از `/opt/watchsync/media-site/index.json` می‌آید و کرون هر دقیقه
+  (`/etc/cron.d/watchsync-media-index` → `/opt/watchsync/media-index.sh`) آن را
+  از `/opt/filemanager/files/media` بازمی‌سازد. یعنی فایل تازه‌آپلودشده حداکثر
+  یک دقیقه بعد در کتابخانه ظاهر می‌شود.
+
+فایل‌های تغییر‌یافته نسبت به نسخهٔ قبلی:
+
+```
+/opt/watchsync/nginx.conf                  # location /media/ و /media-index.json (mount شده)
+/opt/watchsync/docker-compose.yml          # mount پوشهٔ media + nginx.conf + media-site
+/opt/watchsync/media-index.sh              # ساخت index.json
+/opt/watchsync/media-site/index.json       # خروجی کرون
+src/frontend/src/components/MediaLibrary.tsx
+src/frontend/src/client.ts                 # مصرف ws_pending_media بعد از join
+src/frontend/src/components/Landing.tsx    # نمایش کتابخانه
+```
+
+> چون Docker Hub و `public.ecr.aws` روی این سرور بلاک است، بیلد محلی با
+> `Dockerfile.local` انجام می‌شود: مرحلهٔ اول از `node:20-alpine` موجود و مرحلهٔ
+> دوم از ایمیج فعلی `watchsync-client` استفاده می‌کند. برای بیلد مجدد:
+>
+> ```bash
+> cd /opt/watchsync/src/frontend
+> docker build -f Dockerfile.local -t watchsync-client:latest .
+> cd /opt/watchsync && docker compose up -d watchsync-client
+> ```
+>
+> برای برگشت: `docker tag watchsync-client:pre-library watchsync-client:latest && docker compose up -d watchsync-client`
+
 ## نتایج تست پخش (۲۲ نوامبر ۲۰۲۶)
 
 | منبع | نتیجه |
@@ -97,6 +139,22 @@ docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 | Filimo / Namava | ⚠️ لینکهای عمومی نمونه (`/m/ymhPo`, `/movie/269010-…`) فقط پیشنمایش/تبلیغ میدهند و API آنها `loginRequired=true` / `type=login` برمیگرداند. بدون حساب و اشتراک، استریمی برای پروکسی وجود ندارد. لینک مستقیم `.m3u8/.mp4`ای که از حساب معتبر خودتان بگیرید قابل پخش است. |
 
 > نکته: سایتهای اشتراکی (Filimo، Namava و…) محتوای DRM/لاگینمحور دارند. WatchSync قصد دور زدن حفاظت آنها را ندارد؛ فقط URLهایی را پخش میکند که سرور بتواند بهصورت قانونی و بدون احراز هویت اضافه دریافت کند.
+
+### زیرنویس داخلی (چسبیده)
+
+- زیرنویس‌های **متنی** داخل MKV/MP4 (SRT/ASS/WebVTT) با `ffprobe` شناسایی و با `ffmpeg` به WebVTT تبدیل می‌شوند و روی پلیر نمایش داده می‌شوند. زبان فارسی/انگلیسی خودکار انتخاب می‌شود.
+- اولین انتخاب هر زبان باید کل فایل را بخواند (ممکن است چند دقیقه طول بکشد)؛ فایل با ۱۶ درخواست Range موازی دانلود می‌شود (برای سرورهایی که سرعت هر اتصال را محدود میکنند)، استخراج در پسزمینه انجام میشود و وضعیت آن در نوار وضعیت نشان داده میشود. نتیجه در `/tmp/watchsync-subs` کش میشود و بار بعد فوری است.
+- فایلهای خیلی بزرگ (حدود ۱ گیگابایت) برای تولید اولین بخش HLS هم زمان میبرند؛ `STREAM_READY_TIMEOUT_SEC=180` در `.env` تنظیم شده تا پخش قبل از آماده شدن متوقف نشود.
+- زیرنویس‌های **تصویری** (PGS/DVD/DVB) پشتیبانی نمی‌شوند (نیاز به OCR دارند).
+- اگر زیرنویس داخل تصویر حک شده باشد (hard sub)، چیزی برای استخراج نیست و همان فریم‌ها آن را نشان می‌دهند.
+
+### ویس چت زنده اتاق
+
+- دکمه mic در نوار ابزار اتاق وارد ویس چت میشود؛ با کلیک دوباره از ویس خارج میشوید. صدا مستقیماً بین شرکتکنندگان (WebRTC، mesh) رد و بدل میشود و روی سرور ذخیره یا ضبط نمیشود.
+- دکمه جداگانه mute و Push-to-Talk (نگه داشتن Space هنگام میوت بودن) در دسترس است. فقط زمانی که وارد ویس چت شدهاید میکروفون فعال است.
+- مرورگرها میکروفون را فقط در HTTPS میدهند؛ سایت `watch.darkfamily.ir` HTTPS است.
+- پیشفرض از STUN عمومی استفاده میشود. برای شبکههای پشت NAT سختگیرانه، متغیرهای `VOICE_TURN_URL`, `VOICE_TURN_USERNAME`, `VOICE_TURN_CREDENTIAL` را در `.env` تنظیم و استک را مجدداً بالا بیاورید.
+- اتاقهای بزرگ (بیش از حدود 6 نفر همزمان در ویس) برای عملکرد بهتر به SFU نیاز دارند؛ پیادهسازی فعلی محدود است.
 
 ## بکاپ و ریاستور
 

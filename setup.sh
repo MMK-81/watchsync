@@ -51,8 +51,32 @@ patch_line "$SRC_DIR/resolver/Dockerfile" 'FROM python:3.12-slim'     'FROM publ
 echo "==> اعمال پچهای سازگاری resolver (YouTube + Aparat)"
 python3 resolver-patch.py "$SRC_DIR/resolver/app.py"
 
+echo "==> configure crates.io mirror (direct crates.io is unreachable from the server)"
+python3 cargo-mirror-patch.py "$SRC_DIR/backend/Dockerfile"
+
 echo "==> اعمال پچ backend (پخش YouTube از طریقproxy سرور)"
 python3 backend-patch.py "$SRC_DIR/backend/src/media.rs"
+
+echo "==> اعمال پچ زیرنویس داخلی (زیرنویس چسبیده MKV/MP4)"
+python3 subtitle-patch.py "$SRC_DIR"
+
+echo "==> اعمال پچ ویس چت زنده اتاق (WebRTC)"
+python3 voice-chat-patch.py "$SRC_DIR"
+
+echo "==> اعمال پچ استخراج ناهمزمان زیرنویس (فایلهای بزرگ)"
+python3 subs-async-patch.py "$SRC_DIR"
+
+echo "==> اعمال پچ نمایش خطای دقیق میکروفون"
+python3 voice-error-patch.py "$SRC_DIR"
+
+echo "==> اعمال پچ مقیاسپذیری پخش (دیسک + ۱۰ بیننده)"
+python3 streaming-scale-patch.py "$SRC_DIR"
+
+echo "==> اعمال پچ بافر پخش (حافظه مرورگر + تاخیر بافرینگ)"
+python3 playback-scale-patch.py "$SRC_DIR"
+
+echo "==> اعمال لوگوی Dark Family"
+python3 logo-patch.py "$SRC_DIR"
 
 echo "==> دانلود سورس bgutil نسخه 1.2.2"
 if [ ! -d "$BG_DIR/.git" ]; then
